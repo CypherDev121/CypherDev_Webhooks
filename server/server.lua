@@ -43,18 +43,33 @@ local function licenseOf(src)
     return identifiersOf(src).license
 end
 
--- ── Framework (base ESX custom / VFW) ───────────────────────────────
--- Récupère le noyau via GetSharedObject / getSharedObject / GetCoreObject.
--- Gère l'export « core » et les bases qui renvoient { core = <noyau> }.
+-- ── Framework VFW (resource « core ») ───────────────────────────────
+-- Deux façons d'obtenir le noyau :
+--   1. shared_script '@core/imports.lua' → le global VFW est déjà prêt
+--      (VFW = exports["core"]:getSharedObject())
+--   2. sinon, on appelle nous-mêmes exports['core']:getSharedObject()
 
 local frameworkSources = nil
 local frameworkRetryAt = 0
 
-local function frameworkObjects()
-    if frameworkSources then return frameworkSources end
-    if os.time() < frameworkRetryAt then return nil end
-    frameworkRetryAt = os.time() + 5
+local function playerGetter(core)
+    if type(core) ~= 'table' then return nil end
+    if type(core.GetPlayerFromId) == 'function' then return core.GetPlayerFromId end
+    if type(core.GetPlayer) == 'function' then return core.GetPlayer end
+    if type(core.Functions) == 'table' and type(core.Functions.GetPlayer) == 'function' then
+        return core.Functions.GetPlayer
+    end
+    return nil
+end
 
+local function frameworkCandidates()
+    local list = {}
+
+    -- 1) import officiel du framework
+    local imported = _G.VFW
+    if type(imported) == 'table' then list[#list + 1] = imported end
+
+    -- 2) appel direct de l'export
     local names
     if Config.Framework.export ~= '' then
         names = { Config.Framework.export }
@@ -63,8 +78,8 @@ local function frameworkObjects()
     end
 
     local getters = {
-        function(resource) return exports[resource]:GetSharedObject() end,
         function(resource) return exports[resource]:getSharedObject() end,
+        function(resource) return exports[resource]:GetSharedObject() end,
         function(resource) return exports[resource]:GetCoreObject() end,
     }
 
@@ -73,14 +88,28 @@ local function frameworkObjects()
             for _, getter in ipairs(getters) do
                 local ok, object = pcall(getter, name)
                 if ok and type(object) == 'table' then
-                    frameworkSources = { object }
-                    if type(object.core) == 'table' then
-                        frameworkSources[#frameworkSources + 1] = object.core
-                    end
-                    print(('[%s] noyau framework détecté : %s'):format(resourceName, name))
-                    return frameworkSources
+                    list[#list + 1] = object
+                    if type(object.core) == 'table' then list[#list + 1] = object.core end
+                    break
                 end
             end
+        end
+    end
+
+    return list
+end
+
+local function frameworkObjects()
+    if frameworkSources then return frameworkSources end
+    if os.time() < frameworkRetryAt then return nil end
+    frameworkRetryAt = os.time() + 5
+
+    local list = frameworkCandidates()
+    for _, candidate in ipairs(list) do
+        if playerGetter(candidate) then
+            frameworkSources = list
+            print(('[%s] noyau VFW détecté'):format(resourceName))
+            return list
         end
     end
 
@@ -92,40 +121,49 @@ local function playerInfo(src)
     if not sources then return nil end
 
     for _, core in ipairs(sources) do
-        local ok, player = pcall(function()
-            if type(core.GetPlayerFromId) == 'function' then return core.GetPlayerFromId(src) end
-            if type(core.GetPlayer) == 'function' then return core.GetPlayer(src) end
-            if type(core.Functions) == 'table' and type(core.Functions.GetPlayer) == 'function' then
-                return core.Functions.GetPlayer(src)
+        local getter = playerGetter(core)
+        if getter then
+            local ok, player = pcall(getter, src)
+            if not (ok and type(player) == 'table') then
+                ok, player = pcall(getter, core, src)
             end
-            return nil
-        end)
 
-        if ok and type(player) == 'table' then
-            local read, info = pcall(function()
-                local data = type(player.PlayerData) == 'table' and player.PlayerData or {}
-                local job = player.job or data.job
-                local identifier = player.identifier or player.charid or data.citizenid
-                local name = nil
+            if ok and type(player) == 'table' then
+                local read, info = pcall(function()
+                    local data = type(player.PlayerData) == 'table' and player.PlayerData or {}
+                    local job = player.job or data.job
+                    local identifier = player.identifier or player.charid or data.citizenid or data.identifier
+                    local name = nil
 
-                if type(player.getName) == 'function' then
-                    local nameOk, value = pcall(player.getName, player)
-                    if nameOk and type(value) == 'string' and value ~= '' then name = value end
-                end
+                    if type(identifier) ~= 'string' and type(identifier) ~= 'number' then identifier = nil end
 
-                local charinfo = data.charinfo
-                if not name and type(charinfo) == 'table' and charinfo.firstname then
-                    name = ('%s %s'):format(charinfo.firstname, charinfo.lastname or '')
-                end
+                    if type(player.getName) == 'function' then
+                        local nameOk, value = pcall(player.getName, player)
+                        if nameOk and type(value) == 'string' and value ~= '' then name = value end
+                    end
 
-                return {
-                    identifier = identifier and tostring(identifier) or nil,
-                    job = type(job) == 'table' and (job.label or job.name) or nil,
-                    nom = name,
-                }
-            end)
+                    local charinfo = data.charinfo
+                    if not name and type(charinfo) == 'table' and charinfo.firstname then
+                        name = ('%s %s'):format(tostring(charinfo.firstname), tostring(charinfo.lastname or ''))
+                    end
 
-            if read and info then return info end
+                    local jobLabel = nil
+                    if type(job) == 'table' then
+                        local value = job.label or job.name
+                        if type(value) == 'string' and value ~= '' then jobLabel = value end
+                    end
+
+                    if type(name) ~= 'string' or name == '' then name = nil end
+
+                    return {
+                        identifier = identifier and tostring(identifier) or nil,
+                        job = jobLabel,
+                        nom = name,
+                    }
+                end)
+
+                if read and info then return info end
+            end
         end
     end
 

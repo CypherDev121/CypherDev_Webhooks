@@ -36,15 +36,15 @@ Config.Log = {
     ressource = false,
 }
 
--- ── Framework (base ESX custom / VFW) ──────────────────────
--- La resource ne dépend PAS de es_extended : elle récupère ton noyau
--- avec GetSharedObject / getSharedObject / GetCoreObject.
+-- ── Framework VFW (resource « core ») ───────────────────────────
+-- Le noyau s'obtient comme dans ton imports.lua :
+--     VFW = exports["core"]:getSharedObject()
+-- Si ta resource charge '@core/imports.lua', le global VFW est utilisé
+-- directement. Sinon l'export est appelé tout seul.
 Config.Framework = {
-    -- Nom de l'export du noyau. Vide = détection automatique :
-    -- 'core', 'vfw', 'vfw_core', 'es_extended', 'esx', 'qb-core', 'qbx_core'
-    -- Si ton core est dans une clé « core » (exports['core']:GetSharedObject()
-    -- qui renvoie { core = <noyau> }), c'est géré tout seul.
-    export = '',
+    -- Nom de la resource qui expose getSharedObject()
+    -- Vide = détection automatique ('core', 'vfw', 'es_extended', ...)
+    export = 'core',
     -- Afficher le personnage (charid / citizenid) et le métier dans les logs
     afficherIdentite = true,
 }

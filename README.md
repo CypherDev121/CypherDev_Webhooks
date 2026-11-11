@@ -55,13 +55,19 @@ ensure AstraNova_Webhooks
 
 Si aucun webhook n'est configuré, elle affiche un avertissement et n'envoie rien (aucun crash).
 
-## Framework (base ESX custom / VFW)
+## Framework VFW (resource « core »)
 
-La resource **ne dépend pas** de `es_extended`. Elle récupère ton noyau avec `GetSharedObject`, `getSharedObject` ou `GetCoreObject` :
+Le noyau est récupéré exactement comme dans ton `imports.lua` :
 
-- détection automatique des exports `core`, `vfw`, `vfw_core`, `es_extended`, `esx`, `qb-core`, `qbx_core` ;
-- si ton noyau est dans une clé `core` (le cas d'un `exports['core']:GetSharedObject()` qui renvoie une table contenant `core`), il est déballé automatiquement ;
-- sinon, force le nom de ton export :
+```lua
+VFW = exports["core"]:getSharedObject()
+VFW.currentResourceName = GetCurrentResourceName()
+```
+
+Deux cas, gérés automatiquement :
+
+- si ta resource charge `@core/imports.lua` dans son `fxmanifest.lua`, le global **VFW** est déjà là : la resource l'utilise en priorité ;
+- sinon elle appelle elle-même `exports['core']:getSharedObject()` (configuré par `Config.Framework.export = 'core'`).
 
 ```lua
 Config.Framework = {
@@ -70,7 +76,7 @@ Config.Framework = {
 }
 ```
 
-Quand le noyau est trouvé, la console affiche `noyau framework détecté : core` et les logs gagnent le **personnage (charid / citizenid)** et le **métier**. Si l'objet ne contient pas `GetPlayerFromId` / `GetPlayer`, aucun crash : les logs continuent sans ces champs.
+Quand le noyau est prêt, la console affiche `noyau VFW détecté` et les logs gagnent le **personnage** (`identifier`, `charid` ou `PlayerData.citizenid`) et le **métier** (`job.label`). Si la table renvoyée n'expose pas `GetPlayerFromId` / `GetPlayer`, aucun crash : les logs continuent sans ces champs (le proxy vide de VFW est ignoré).
 
 Le log `personnage` part une seule fois par session, au premier spawn (le temps que le framework charge le personnage). `Config.Log.personnage = false` pour le couper.
 
